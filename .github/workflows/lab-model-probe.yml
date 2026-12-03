@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/lab-model-probe.yml"
       - "tools/model_probe.py"
+      - "tools/godot_model_probe.gd"
   workflow_dispatch:
 
 permissions:
@@ -37,6 +38,34 @@ jobs:
             blender -b --python-exit-code 1 --python tools/model_probe.py -- "static/game/data/models/$model" "$RUNNER_TEMP/model-probe/$name.glb" "$RUNNER_TEMP/model-probe/$name.json" || failed=1
           done
           exit "$failed"
+      - name: Install Godot 4.3 stable
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 300 https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.3-stable_linux.x86_64
+      - name: Verify converted models in Godot headless
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/godot-probe"
+          mkdir -p "$project"
+          cp "$RUNNER_TEMP/model-probe/"*.glb "$project/"
+          cp tools/godot_model_probe.gd "$project/"
+          printf 'config_version=5\n[application]\nconfig/name="Dead Zone Lab"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$project/project.godot"
+          godot=/tmp/godot/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --path "$project" --editor --import
+          "$godot" --headless --path "$project" --script res://godot_model_probe.gd | tee "$RUNNER_TEMP/model-probe/godot.log"
+          grep -q '^GODOT_PROBE_PASS
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-probe-report
+          path: |
+            ${{ runner.temp }}/model-probe/*.json
+            ${{ runner.temp }}/model-probe/godot.log
+          if-no-files-found: warn
+          retention-days: 7
+ "$RUNNER_TEMP/model-probe/godot.log"
       - name: Upload metadata only
         if: always()
         uses: actions/upload-artifact@v4
