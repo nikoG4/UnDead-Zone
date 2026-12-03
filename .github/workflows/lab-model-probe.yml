@@ -1,0 +1,39 @@
+name: Lab model probe
+
+on:
+  push:
+    branches: ["lab/phase-0-baseline"]
+    paths:
+      - ".github/workflows/lab-model-probe.yml"
+      - "tools/model_probe.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model-probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender 3.6 LTS
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 300 https://download.blender.org/release/Blender3.6/blender-3.6.23-linux-x64.tar.xz -o /tmp/blender.tar.xz
+          tar -xJf /tmp/blender.tar.xz -C /tmp
+          echo "/tmp/blender-3.6.23-linux-x64" >> "$GITHUB_PATH"
+      - name: Probe original box geometry
+        run: |
+          set -euo pipefail
+          blender --version
+          mkdir -p "$RUNNER_TEMP/model-probe"
+          blender -b --python-exit-code 1 --python tools/model_probe.py -- static/game/data/models/props/box.dae.gz "$RUNNER_TEMP/model-probe/box.glb" "$RUNNER_TEMP/model-probe/report.json"
+      - name: Upload metadata only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-probe-report
+          path: ${{ runner.temp }}/model-probe/report.json
+          if-no-files-found: warn
+          retention-days: 7
