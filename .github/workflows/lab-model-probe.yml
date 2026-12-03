@@ -7,6 +7,7 @@ on:
       - ".github/workflows/lab-model-probe.yml"
       - "tools/model_probe.py"
       - "tools/godot_model_probe.gd"
+      - "tools/godot_scene_probe.gd"
   workflow_dispatch:
 
 permissions:
@@ -50,12 +51,18 @@ jobs:
           project="$RUNNER_TEMP/godot-probe"
           mkdir -p "$project"
           cp "$RUNNER_TEMP/model-probe/"*.glb "$project/"
-          cp tools/godot_model_probe.gd "$project/"
+          cp tools/godot_model_probe.gd tools/godot_scene_probe.gd "$project/"
           printf 'config_version=5\n[application]\nconfig/name="Dead Zone Lab"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$project/project.godot"
           godot=/tmp/godot/Godot_v4.3-stable_linux.x86_64
           "$godot" --headless --path "$project" --editor --import
           "$godot" --headless --path "$project" --script res://godot_model_probe.gd | tee "$RUNNER_TEMP/model-probe/godot.log"
           grep -q '^GODOT_PROBE_PASS' "$RUNNER_TEMP/model-probe/godot.log"
+      - name: Verify orthographic scene composition
+        run: |
+          set -euo pipefail
+          godot=/tmp/godot/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --path "$RUNNER_TEMP/godot-probe" --script res://godot_scene_probe.gd | tee "$RUNNER_TEMP/model-probe/scene.log"
+          grep -q '^GODOT_SCENE_PASS' "$RUNNER_TEMP/model-probe/scene.log"
       - name: Upload metadata only
         if: always()
         uses: actions/upload-artifact@v4
@@ -64,5 +71,6 @@ jobs:
           path: |
             ${{ runner.temp }}/model-probe/*.json
             ${{ runner.temp }}/model-probe/godot.log
+            ${{ runner.temp }}/model-probe/scene.log
           if-no-files-found: warn
           retention-days: 7
