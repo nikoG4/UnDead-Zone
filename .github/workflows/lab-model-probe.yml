@@ -55,7 +55,8 @@ jobs:
           godot=/tmp/godot/Godot_v4.3-stable_linux.x86_64
           "$godot" --headless --path "$project" --editor --import
           "$godot" --headless --path "$project" --script res://godot_model_probe.gd | tee "$RUNNER_TEMP/model-probe/godot.log"
-          grep -q '^GODOT_PROBE_PASS
+          grep -q '^GODOT_PROBE_PASS' "$RUNNER_TEMP/model-probe/godot.log"
+      - name: Upload metadata only
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -63,14 +64,5 @@ jobs:
           path: |
             ${{ runner.temp }}/model-probe/*.json
             ${{ runner.temp }}/model-probe/godot.log
-          if-no-files-found: warn
-          retention-days: 7
- "$RUNNER_TEMP/model-probe/godot.log"
-      - name: Upload metadata only
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: model-probe-report
-          path: ${{ runner.temp }}/model-probe/*.json
           if-no-files-found: warn
           retention-days: 7
