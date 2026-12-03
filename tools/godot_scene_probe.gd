@@ -38,5 +38,24 @@ func _run() -> void:
 	if not camera.is_current() or world.get_child_count() != 6:
 		quit(1)
 		return
-	print("GODOT_SCENE_PASS models=3 camera=orthographic")
+	# Exercise a deterministic movement step on the imported character root.
+	var character := world.get_child(5) as Node3D
+	var start := character.position
+	var direction := Vector3(1, 0, -1).normalized()
+	var speed := 3.0
+	var delta := 0.25
+	character.position += direction * speed * delta
+	if not is_equal_approx(character.position.distance_to(start), speed * delta):
+		push_error("Character movement distance mismatch")
+		quit(1)
+		return
+	if not is_equal_approx(character.position.y, start.y):
+		push_error("Character movement changed floor height")
+		quit(1)
+		return
+	# Release the scene before shutting down the headless renderer.
+	world.queue_free()
+	await process_frame
+	await process_frame
+	print("GODOT_SCENE_PASS models=3 camera=orthographic movement=0.75")
 	quit(0)
