@@ -1,5 +1,5 @@
 import dev.deadzone.core.mission.LootService
-import dev.deadzone.core.mission.LootParameter
+import dev.deadzone.core.mission.model.LootParameter
 import dev.deadzone.core.data.GameDefinitions
 import dev.deadzone.socket.handler.save.mission.response.loadSceneXML
 import java.io.File
