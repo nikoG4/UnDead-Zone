@@ -2,8 +2,35 @@ extends Node3D
 
 var player: CharacterBody3D
 var camera: Camera3D
+const SPEED := 3.0
+const GRAVITY := 9.8
+
+func _physics_process(delta: float) -> void:
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var right := camera.global_transform.basis.x
+	right.y = 0.0
+	var back := camera.global_transform.basis.z
+	back.y = 0.0
+	var direction := right.normalized() * input.x + back.normalized() * input.y
+	player.velocity.x = direction.x * SPEED
+	player.velocity.z = direction.z * SPEED
+	if not player.is_on_floor():
+		player.velocity.y -= GRAVITY * delta
+	else:
+		player.velocity.y = 0.0
+	player.move_and_slide()
+
+func _bind_movement() -> void:
+	for action in {"move_left": KEY_A, "move_right": KEY_D, "move_forward": KEY_W, "move_back": KEY_S}:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		var event := InputEventKey.new()
+		event.physical_keycode = {"move_left": KEY_A, "move_right": KEY_D, "move_forward": KEY_W, "move_back": KEY_S}[action]
+		InputMap.action_add_event(action, event)
+
 
 func _ready() -> void:
+	_bind_movement()
 	var environment := WorldEnvironment.new()
 	environment.environment = Environment.new()
 	environment.environment.background_mode = Environment.BG_COLOR
