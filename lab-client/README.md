@@ -11,3 +11,5 @@ Headless structural smoke test from repository root:
     godot --headless --path lab-client --script res://smoke.gd
 
 Use WASD to move relative to the camera. Movement uses CharacterBody3D physics and gravity. The smoke test injects a physical W key press and release, checks displacement and stopping. The existing original-model probe is separate and its headless renderer warning remains unresolved. No Windows executable is provided yet.
+
+Left-click a workshop or crate to highlight it; click the ground to clear selection. The smoke test injects mouse input at projected world positions and checks selection and clearing. Click-to-move is not implemented yet.

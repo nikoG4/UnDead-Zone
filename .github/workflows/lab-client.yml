@@ -27,4 +27,6 @@ jobs:
           "$godot" --headless --path lab-client --script res://smoke.gd 2>&1 | tee /tmp/lab-client.log
           grep -q '^LAB_CLIENT_PASS' /tmp/lab-client.log
           grep -q '^LAB_MOVEMENT_PASS' /tmp/lab-client.log
+          grep -q '^LAB_COLLISION_PASS' /tmp/lab-client.log
+          grep -q '^LAB_SELECTION_PASS' /tmp/lab-client.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/lab-client.log; then exit 1; fi

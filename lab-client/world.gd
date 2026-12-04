@@ -2,10 +2,40 @@ extends Node3D
 
 var player: CharacterBody3D
 var camera: Camera3D
+var selected: StaticBody3D
+var pending_click := Vector2.ZERO
+var click_pending := false
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		pending_click = event.position
+		click_pending = true
+
+func _select_at(screen: Vector2) -> void:
+	var origin := camera.project_ray_origin(screen)
+	var end := origin + camera.project_ray_normal(screen) * 100.0
+	var query := PhysicsRayQueryParameters3D.create(origin, end)
+	query.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if selected != null:
+		var old_visual := selected.get_child(1) as MeshInstance3D
+		(old_visual.material_override as StandardMaterial3D).emission_enabled = false
+	selected = null
+	var body := hit.get("collider") as StaticBody3D
+	if body != null and body.name != "Ground":
+		selected = body
+		var visual := body.get_child(1) as MeshInstance3D
+		var material := visual.material_override as StandardMaterial3D
+		material.emission = Color("#ffd060")
+		material.emission_enabled = true
+
 const SPEED := 3.0
 const GRAVITY := 9.8
 
 func _physics_process(delta: float) -> void:
+	if click_pending:
+		click_pending = false
+		_select_at(pending_click)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var right := camera.global_transform.basis.x
 	right.y = 0.0

@@ -76,6 +76,34 @@ func _run() -> void:
 		quit(1)
 		return
 	print("LAB_COLLISION_PASS position=", player.position)
+	# Inject actual mouse events at projected object and empty ground positions.
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = camera.unproject_position(Vector3(-3, 0.9, -2))
+	Input.parse_input_event(click)
+	for i in range(4):
+		await physics_frame
+	if world.get("selected") != world.get_node("Workshop"):
+		push_error("Mouse selection failed")
+		quit(1)
+		return
+	click.pressed = false
+	Input.parse_input_event(click)
+	click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = camera.unproject_position(Vector3(-4, 0, 3))
+	Input.parse_input_event(click)
+	for i in range(4):
+		await physics_frame
+	if world.get("selected") != null:
+		push_error("Ground click did not clear selection")
+		quit(1)
+		return
+	click.pressed = false
+	Input.parse_input_event(click)
+	print("LAB_SELECTION_PASS workshop=1 cleared=1")
 	world.queue_free()
 	await process_frame
 	print("LAB_CLIENT_PASS synthetic_world=1 player=1 colliders=3")
