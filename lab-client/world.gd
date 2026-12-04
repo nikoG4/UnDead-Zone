@@ -5,6 +5,8 @@ var camera: Camera3D
 var selected: StaticBody3D
 var pending_click := Vector2.ZERO
 var click_pending := false
+var move_target := Vector3.ZERO
+var moving_to_target := false
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -22,6 +24,11 @@ func _select_at(screen: Vector2) -> void:
 		(old_visual.material_override as StandardMaterial3D).emission_enabled = false
 	selected = null
 	var body := hit.get("collider") as StaticBody3D
+	moving_to_target = false
+	if body != null and body.name == "Ground":
+		move_target = hit.position
+		move_target.y = player.position.y
+		moving_to_target = true
 	if body != null and body.name != "Ground":
 		selected = body
 		var visual := body.get_child(1) as MeshInstance3D
@@ -42,6 +49,15 @@ func _physics_process(delta: float) -> void:
 	var back := camera.global_transform.basis.z
 	back.y = 0.0
 	var direction := right.normalized() * input.x + back.normalized() * input.y
+	if input.length_squared() > 0.0:
+		moving_to_target = false
+	elif moving_to_target:
+		var offset := move_target - player.position
+		offset.y = 0.0
+		if offset.length() <= 0.08:
+			moving_to_target = false
+		else:
+			direction = offset.normalized() * minf(1.0, offset.length() / (SPEED * delta))
 	player.velocity.x = direction.x * SPEED
 	player.velocity.z = direction.z * SPEED
 	if not player.is_on_floor():
@@ -49,6 +65,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		player.velocity.y = 0.0
 	player.move_and_slide()
+	if moving_to_target and player.is_on_wall():
+		moving_to_target = false
 
 func _bind_movement() -> void:
 	for action in {"move_left": KEY_A, "move_right": KEY_D, "move_forward": KEY_W, "move_back": KEY_S}:

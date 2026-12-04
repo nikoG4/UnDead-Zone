@@ -29,4 +29,5 @@ jobs:
           grep -q '^LAB_MOVEMENT_PASS' /tmp/lab-client.log
           grep -q '^LAB_COLLISION_PASS' /tmp/lab-client.log
           grep -q '^LAB_SELECTION_PASS' /tmp/lab-client.log
+          grep -q '^LAB_CLICK_MOVE_PASS' /tmp/lab-client.log
           if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/lab-client.log; then exit 1; fi

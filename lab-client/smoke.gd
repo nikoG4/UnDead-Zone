@@ -104,6 +104,27 @@ func _run() -> void:
 	click.pressed = false
 	Input.parse_input_event(click)
 	print("LAB_SELECTION_PASS workshop=1 cleared=1")
+	# Start on clear ground and inject a click at a reachable target.
+	player.position = Vector3(0, 0.9, 0)
+	player.velocity = Vector3.ZERO
+	for i in range(5):
+		await physics_frame
+	var target := Vector3(-1, 0, 2)
+	click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = camera.unproject_position(target)
+	Input.parse_input_event(click)
+	for i in range(100):
+		await physics_frame
+	click.pressed = false
+	Input.parse_input_event(click)
+	var horizontal := Vector2(player.position.x, player.position.z)
+	if horizontal.distance_to(Vector2(target.x, target.z)) > 0.15 or world.get("moving_to_target"):
+		push_error("Click movement failed: " + str(player.position))
+		quit(1)
+		return
+	print("LAB_CLICK_MOVE_PASS position=", player.position)
 	world.queue_free()
 	await process_frame
 	print("LAB_CLIENT_PASS synthetic_world=1 player=1 colliders=3")
