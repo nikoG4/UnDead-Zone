@@ -47,6 +47,35 @@ func _run() -> void:
 		quit(1)
 		return
 	print("LAB_MOVEMENT_PASS displacement=", displacement)
+	# Approach the crate along its X axis with a real diagonal WASD input.
+	player.position = Vector3(0, 0.9, 1)
+	player.velocity = Vector3.ZERO
+	for i in range(10):
+		await physics_frame
+	var d := InputEventKey.new()
+	d.physical_keycode = KEY_D
+	d.pressed = true
+	Input.parse_input_event(d)
+	var s := InputEventKey.new()
+	s.physical_keycode = KEY_S
+	s.pressed = true
+	Input.parse_input_event(s)
+	var hit_crate := false
+	for i in range(90):
+		await physics_frame
+		for index in range(player.get_slide_collision_count()):
+			var collider := player.get_slide_collision(index).get_collider()
+			if collider == world.get_node("Crate"):
+				hit_crate = true
+	d.pressed = false
+	Input.parse_input_event(d)
+	s.pressed = false
+	Input.parse_input_event(s)
+	if not hit_crate or player.position.x < 0.9 or player.position.x > 1.2 or absf(player.position.z - 1.0) > 0.1:
+		push_error("Crate collision failed: " + str(player.position))
+		quit(1)
+		return
+	print("LAB_COLLISION_PASS position=", player.position)
 	world.queue_free()
 	await process_frame
 	print("LAB_CLIENT_PASS synthetic_world=1 player=1 colliders=3")
