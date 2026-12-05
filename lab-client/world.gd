@@ -7,6 +7,7 @@ var pending_click := Vector2.ZERO
 var click_pending := false
 var move_target := Vector3.ZERO
 var moving_to_target := false
+var status_label: Label
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -67,6 +68,10 @@ func _physics_process(delta: float) -> void:
 	player.move_and_slide()
 	if moving_to_target and player.is_on_wall():
 		moving_to_target = false
+	if status_label != null:
+		var selection := "None" if selected == null else str(selected.name)
+		var activity := "Moving" if direction.length_squared() > 0.0 else "Idle"
+		status_label.text = "Survivor: %s   |   Selected: %s" % [activity, selection]
 
 func _bind_movement() -> void:
 	for action in {"move_left": KEY_A, "move_right": KEY_D, "move_forward": KEY_W, "move_back": KEY_S}:
@@ -118,6 +123,7 @@ func _ready() -> void:
 	camera.position = Vector3(8, 8, 8)
 	camera.look_at(Vector3.ZERO)
 	camera.current = true
+	_build_hud()
 
 func _material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -140,3 +146,34 @@ func _box(label: String, center: Vector3, size: Vector3, color: Color) -> void:
 	visual.mesh = mesh
 	visual.material_override = _material(color)
 	body.add_child(visual)
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(16, 16)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#18242de8")
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", style)
+	layer.add_child(panel)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(stack)
+	var heading := Label.new()
+	heading.text = "DEAD ZONE / REFUGE LAB"
+	heading.add_theme_font_size_override("font_size", 20)
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(heading)
+	status_label = Label.new()
+	status_label.text = "Survivor: Idle   |   Selected: None"
+	status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(status_label)
+	var help := Label.new()
+	help.text = "WASD / Click ground to move / Click object to select"
+	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(help)
