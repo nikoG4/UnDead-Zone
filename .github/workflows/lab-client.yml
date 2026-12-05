@@ -1,0 +1,150 @@
+name: Lab synthetic client
+on:
+  push:
+    branches: ["lab/phase-0-baseline"]
+    paths:
+      - "lab-client/**"
+      - ".github/workflows/lab-client.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 120 https://github.com/godotengine/godot-builds/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.3-stable_linux.x86_64
+      - name: Run synthetic scene smoke test
+        run: |
+          set -euo pipefail
+          godot=/tmp/godot/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --path lab-client --script res://smoke.gd 2>&1 | tee /tmp/lab-client.log
+          grep -q '^LAB_CLIENT_PASS' /tmp/lab-client.log
+          grep -q '^LAB_MOVEMENT_PASS' /tmp/lab-client.log
+          grep -q '^LAB_COLLISION_PASS' /tmp/lab-client.log
+          grep -q '^LAB_SELECTION_PASS' /tmp/lab-client.log
+          grep -q '^LAB_CLICK_MOVE_PASS' /tmp/lab-client.log
+          grep -q '^LAB_NAVIGATION_PASS' /tmp/lab-client.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/lab-client.log; then exit 1; fi
+      - name: Render synthetic refuge using Mesa and Xvfb
+        run: |
+          set -euo pipefail
+          command -v xvfb-run
+          mkdir -p /tmp/lab-render
+          cat > lab-client/render_probe.gd <<'GDSCRIPT'
+          extends SceneTree
+
+          func _initialize() -> void:
+              call_deferred("_run")
+
+          func _run() -> void:
+              var scene := load("res://world.tscn") as PackedScene
+              if scene == null:
+                  quit(1)
+                  return
+              root.add_child(scene.instantiate())
+              for i in range(12):
+                  await process_frame
+                  await RenderingServer.frame_post_draw
+              var image := root.get_texture().get_image()
+              if image == null or image.is_empty():
+                  push_error("Empty rendered viewport")
+                  quit(1)
+                  return
+              var colors := {}
+              for y in range(0, image.get_height(), 8):
+                  for x in range(0, image.get_width(), 8):
+                      colors[image.get_pixel(x, y).to_html(false)] = true
+              if colors.size() < 12:
+                  push_error("Rendered viewport lacks scene detail")
+                  quit(1)
+                  return
+              if image.save_png("/tmp/lab-render/refuge.png") != OK:
+                  quit(1)
+                  return
+              print("LAB_RENDER_PASS size=", image.get_size(), " sampled_colors=", colors.size())
+              quit(0)
+          GDSCRIPT
+          trap 'rm -f lab-client/render_probe.gd' EXIT
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 60s xvfb-run -a /tmp/godot/Godot_v4.3-stable_linux.x86_64 --path lab-client --rendering-method gl_compatibility --resolution 960x640 --script res://render_probe.gd 2>&1 | tee /tmp/lab-render/render.log
+          grep -q '^LAB_RENDER_PASS' /tmp/lab-render/render.log
+          test -s /tmp/lab-render/refuge.png
+          if grep -E 'SCRIPT ERROR:|Parse Error:' /tmp/lab-render/render.log; then exit 1; fi
+      - name: Upload synthetic render evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeadZoneLab-render
+          path: /tmp/lab-render/
+          if-no-files-found: error
+          retention-days: 7
+  windows-export:
+    needs: smoke
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: lab-client
+          persist-credentials: false
+      - name: Install Godot 4.3 and matching export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.3-stable'
+          $editorZip = Join-Path $env:RUNNER_TEMP 'godot-win.zip'
+          $templateZip = Join-Path $env:RUNNER_TEMP 'godot-templates.zip'
+          $editorDir = Join-Path $env:RUNNER_TEMP 'godot-win'
+          $templateDir = Join-Path $env:RUNNER_TEMP 'godot-templates'
+          Invoke-WebRequest "$base/Godot_v4.3-stable_win64.exe.zip" -OutFile $editorZip
+          Invoke-WebRequest "$base/Godot_v4.3-stable_export_templates.tpz" -OutFile $templateZip
+          Expand-Archive -LiteralPath $editorZip -DestinationPath $editorDir
+          Expand-Archive -LiteralPath $templateZip -DestinationPath $templateDir
+          $console = Get-ChildItem $editorDir -Recurse -Filter '*console.exe' | Select-Object -First 1
+          if (-not $console) { throw 'Godot console executable missing' }
+          $target = Join-Path $env:APPDATA 'Godot/export_templates/4.3.stable'
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item (Join-Path $templateDir 'templates/*') $target -Recurse -Force
+          if (-not (Test-Path (Join-Path $target 'windows_release_x86_64.exe'))) { throw 'Windows template missing' }
+          "GODOT_CONSOLE=$($console.FullName)" >> $env:GITHUB_ENV
+      - name: Export and check Windows binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./lab-client/export-windows.ps1 -Godot $env:GODOT_CONSOLE
+          $exe = (Resolve-Path './lab-client/exports/DeadZoneLab.exe').Path
+          $stream = [System.IO.File]::OpenRead($exe)
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing MZ header' }
+            $stream.Position = 0x3c
+            $offset = $reader.ReadInt32()
+            $stream.Position = $offset
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Not an x64 PE executable' }
+          } finally { $stream.Dispose() }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+          "$hash  DeadZoneLab.exe" | Set-Content './lab-client/exports/SHA256.txt'
+          $log = Join-Path $env:RUNNER_TEMP 'lab-windows.log'
+          $proc = Start-Process -FilePath $exe -ArgumentList @('--headless','--quit-after','120','--log-file',"`"$log`"") -PassThru
+          try {
+            if (-not $proc.WaitForExit(30000)) { throw 'Windows smoke test timed out' }
+            if ($proc.ExitCode -ne 0) { throw "Windows smoke exit: $($proc.ExitCode)" }
+          } finally { if (-not $proc.HasExited) { $proc.Kill() } }
+          if (-not (Test-Path -LiteralPath $log)) { throw 'Windows smoke log missing' }
+          Get-Content -LiteralPath $log
+          if (Select-String -LiteralPath $log -Pattern 'SCRIPT ERROR:|Parse Error:' -Quiet) { throw 'Windows runtime script error' }
+          Write-Output 'LAB_WINDOWS_EXPORT_PASS'
+      - name: Upload synthetic-only Windows prototype
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeadZoneLab-windows-x64
+          path: |
+            lab-client/exports/DeadZoneLab.exe
+            lab-client/exports/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7
