@@ -125,6 +125,29 @@ func _run() -> void:
 		quit(1)
 		return
 	print("LAB_CLICK_MOVE_PASS position=", player.position)
+	# Route from one side of the crate to the other using a real click.
+	player.position = Vector3(0, 0.9, 1)
+	player.velocity = Vector3.ZERO
+	for i in range(5):
+		await physics_frame
+	var destination := Vector3(4, 0, 1)
+	click = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = camera.unproject_position(destination)
+	Input.parse_input_event(click)
+	var detour := false
+	for i in range(240):
+		await physics_frame
+		if absf(player.position.z - 1.0) > 0.8:
+			detour = true
+	click.pressed = false
+	Input.parse_input_event(click)
+	if not detour or Vector2(player.position.x, player.position.z).distance_to(Vector2(4, 1)) > 0.15 or world.get("moving_to_target"):
+		push_error("Obstacle navigation failed: " + str(player.position))
+		quit(1)
+		return
+	print("LAB_NAVIGATION_PASS position=", player.position)
 	world.queue_free()
 	await process_frame
 	print("LAB_CLIENT_PASS synthetic_world=1 player=1 colliders=3")

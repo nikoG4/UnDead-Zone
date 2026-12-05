@@ -8,6 +8,9 @@ var click_pending := false
 var move_target := Vector3.ZERO
 var moving_to_target := false
 var status_label: Label
+var route: Array[Vector3] = []
+var grid := AStarGrid2D.new()
+const CELL := 0.5
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -29,7 +32,7 @@ func _select_at(screen: Vector2) -> void:
 	if body != null and body.name == "Ground":
 		move_target = hit.position
 		move_target.y = player.position.y
-		moving_to_target = true
+		moving_to_target = _plan_route(move_target)
 	if body != null and body.name != "Ground":
 		selected = body
 		var visual := body.get_child(1) as MeshInstance3D
@@ -52,11 +55,13 @@ func _physics_process(delta: float) -> void:
 	var direction := right.normalized() * input.x + back.normalized() * input.y
 	if input.length_squared() > 0.0:
 		moving_to_target = false
+		route.clear()
 	elif moving_to_target:
-		var offset := move_target - player.position
+		var offset := route[0] - player.position
 		offset.y = 0.0
-		if offset.length() <= 0.08:
-			moving_to_target = false
+		if offset.length() <= 0.04:
+			route.pop_front()
+			moving_to_target = not route.is_empty()
 		else:
 			direction = offset.normalized() * minf(1.0, offset.length() / (SPEED * delta))
 	player.velocity.x = direction.x * SPEED
@@ -123,6 +128,7 @@ func _ready() -> void:
 	camera.position = Vector3(8, 8, 8)
 	camera.look_at(Vector3.ZERO)
 	camera.current = true
+	_build_grid()
 	_build_hud()
 
 func _material(color: Color) -> StandardMaterial3D:
@@ -177,3 +183,35 @@ func _build_hud() -> void:
 	help.text = "WASD / Click ground to move / Click object to select"
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_child(help)
+
+# Static synthetic refuge grid. Inflate obstacles for capsule clearance.
+func _build_grid() -> void:
+	grid.region = Rect2i(-10, -10, 21, 21)
+	grid.cell_size = Vector2(CELL, CELL)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.update()
+	for body_name in ["Workshop", "Crate"]:
+		var body := get_node(body_name) as StaticBody3D
+		var collider := body.get_child(0) as CollisionShape3D
+		var shape := collider.shape as BoxShape3D
+		for x in range(-10, 11):
+			for z in range(-10, 11):
+				var p := Vector2(x, z) * CELL
+				if absf(p.x - body.position.x) <= shape.size.x / 2.0 + 0.45 and absf(p.y - body.position.z) <= shape.size.z / 2.0 + 0.45:
+					grid.set_point_solid(Vector2i(x, z))
+
+func _plan_route(target: Vector3) -> bool:
+	route.clear()
+	var start := Vector2i(roundi(player.position.x / CELL), roundi(player.position.z / CELL))
+	var finish := Vector2i(roundi(target.x / CELL), roundi(target.z / CELL))
+	if not grid.is_in_boundsv(start) or not grid.is_in_boundsv(finish):
+		return false
+	if grid.is_point_solid(start) or grid.is_point_solid(finish):
+		return false
+	var points := grid.get_id_path(start, finish)
+	if points.is_empty():
+		return false
+	for cell in points:
+		route.append(Vector3(cell.x * CELL, player.position.y, cell.y * CELL))
+	route.append(target)
+	return true
