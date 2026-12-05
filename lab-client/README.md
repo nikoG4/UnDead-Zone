@@ -1,23 +1,46 @@
 # Synthetic refuge laboratory
 
-Godot 4.3 stable, Compatibility renderer. This standalone project uses only procedural primitives, with no original game assets, network connection or database.
+Godot 4.3 stable, Compatibility renderer. Standalone procedural primitives only; no original assets, network connection or database.
 
-Open project.godot in Godot on Windows and press F6/F5 (F5 runs the main scene). Or run:
+## Windows quick start
 
-    godot --path lab-client
+Verified CI build (commit ba41e9e99840af4d762a87f8042e77bfdf1ff7e1):
+- [Windows x64 ZIP](https://github.com/nikoG4/UnDead-Zone/actions/runs/47486891428/artifacts/15918682933)
+- [Rendered PNG and log](https://github.com/nikoG4/UnDead-Zone/actions/runs/47486891428/artifacts/15919190065)
+- [CI run](https://github.com/nikoG4/UnDead-Zone/actions/runs/47486891428)
 
-Headless structural smoke test from repository root:
+Artifacts are temporary (7-day retention) and may require GitHub login. Extract the ZIP and run DeadZoneLab.exe. No Godot installation required. Verify the executable from PowerShell:
+
+    Get-FileHash -Algorithm SHA256 .\DeadZoneLab.exe
+
+Expected SHA256 for this specific build: EAF937FC5E3B0B800FB981D39A16063F2760AD47F7258303B89A203FF1762BA0
+
+The executable is unsigned. Windows graphical interaction still requires manual validation; CI verified headless startup, x64 PE format and exit code. Linux CI verified actual input injection, collisions, selection, click movement, A* navigation and a 960x640 render (187 sampled colors). Four renderer errors (Parameter "m" is null) remain in both headless jobs.
+
+## Controls and manual checks
+
+- WASD: camera-relative movement; release to stop.
+- Click workshop or crate: select and highlight; ground click clears selection and sets movement target.
+- Click across a crate: check that A* routes around it. WASD cancels the route.
+- Check HUD, camera and collision boundaries. Navigation uses a static grid, not dynamic obstacle avoidance.
+
+## Rebuild locally
+
+Clone the laboratory branch and open lab-client/project.godot in Godot 4.3 stable; F5 starts the main scene. Install matching export templates via Editor > Manage Export Templates. From repository root in PowerShell:
+
+    powershell -ExecutionPolicy Bypass -File lab-client/export-windows.ps1 -Godot C:\Godot\Godot_v4.3-stable_win64_console.exe
+
+The script imports and exports an unsigned x86_64 executable with embedded PCK into lab-client/exports and prints SHA256. No original assets are required. Local hashes may differ from CI.
+
+Headless smoke test:
 
     godot --headless --path lab-client --script res://smoke.gd
 
-Use WASD to move relative to the camera. Movement uses CharacterBody3D physics and gravity. The smoke test injects a physical W key press and release, checks displacement and stopping. The existing original-model probe is separate and its headless renderer warning remains unresolved. No Windows executable is provided yet.
+## Original assets and backend
 
-Left-click a workshop or crate to highlight it; click the ground to clear selection. The smoke test injects mouse input at projected world positions and checks selection and clearing. Clicking ground also moves the survivor directly toward that point. WASD cancels the target; contact with a wall cancels movement rather than routing around it. The smoke test checks arrival at a clear ground target. Navigation around obstacles is not implemented.
+Texture reference audit is read-only and separate from this client. From repository root with Python 3.9+:
 
-## Windows export (synthetic assets only)
+    python tools/texture_audit.py --self-test
+    python tools/texture_audit.py --root C:\AuthorizedAssets C:\AuthorizedAssets\model.dae.gz
 
-Install Godot 4.3 stable and its matching export templates using Editor > Manage Export Templates. From PowerShell, run:
-
-    powershell -ExecutionPolicy Bypass -File lab-client/export-windows.ps1 -Godot C:\\Godot\\Godot_v4.3-stable_win64_console.exe
-
-The script checks the engine version, imports the project, exports an unsigned x86_64 executable with embedded PCK into the ignored exports directory and prints its SHA-256. No original assets are needed. The executable is not committed or published. This export procedure has not yet been exercised on Windows. The headless smoke test still emits four renderer errors (Parameter "m" is null) at shutdown despite passing the input and collision assertions.
+Original asset audit, animation assembly and Godot-Kotlin integration remain unverified. Do not copy original assets into lab-client or publish them without verified rights.
