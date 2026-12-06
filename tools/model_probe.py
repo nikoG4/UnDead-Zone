@@ -3,11 +3,12 @@ Run: blender -b --python-exit-code 1 --python tools/model_probe.py -- INPUT OUTP
 Do not publish the generated GLB; only the metadata report is suitable for CI.
 """
 import bpy
-import gzip
 import json
 import sys
 import tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from texture_audit import relink, build_index
 
 def main():
     source, output, report = map(Path, sys.argv[sys.argv.index("--")+1:])
@@ -15,14 +16,12 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     report.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    # Keep the DAE beside its original textures so relative references resolve.
-    with tempfile.NamedTemporaryFile(suffix=".dae", dir=source.parent, delete=False) as tmp:
+    # Resolve only within the model tree; stage outside the original assets.
+    root = next((p for p in source.parents if p.name == "models"), source.parent)
+    with tempfile.NamedTemporaryFile(suffix=".dae", delete=False) as tmp:
         dae = Path(tmp.name)
         try:
-            with gzip.open(source, "rb") as stream:
-                data = stream.read(64 * 1024 * 1024 + 1)
-            if len(data) > 64 * 1024 * 1024:
-                raise ValueError("Model exceeds decompression limit")
+            data, texture_counts = relink(root, source, build_index(root))
             tmp.write(data)
             tmp.close()
             result = bpy.ops.wm.collada_import(filepath=str(dae))
@@ -33,7 +32,7 @@ def main():
             if not vertices:
                 raise RuntimeError("No mesh vertices imported")
             metadata = {"source": source.name, "blender": bpy.app.version_string,
-                        "meshes": len(meshes), "vertices": vertices,
+                        "texture_relink": texture_counts, "meshes": len(meshes), "vertices": vertices,
                         "armatures": sum(o.type == "ARMATURE" for o in bpy.context.scene.objects),
                         "materials": len(bpy.data.materials),
                         "images": len(bpy.data.images),
@@ -45,6 +44,8 @@ def main():
             bpy.ops.wm.read_factory_settings(use_empty=True)
             bpy.ops.import_scene.gltf(filepath=str(output))
             metadata["roundtrip_vertices"] = sum(len(o.data.vertices) for o in bpy.context.scene.objects if o.type == "MESH")
+            metadata["roundtrip_loaded_images"] = sum(bool(i.has_data) for i in bpy.data.images if i.source != "GENERATED")
+            metadata["roundtrip_textured_materials"] = sum(bool(m.use_nodes and any(n.type == "TEX_IMAGE" and n.image and n.image.has_data for n in m.node_tree.nodes)) for m in bpy.data.materials)
             if not metadata["roundtrip_vertices"]:
                 raise RuntimeError("GLB roundtrip contains no geometry")
             report.write_text(json.dumps(metadata, indent=2) + "\n")
