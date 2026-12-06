@@ -16,6 +16,7 @@ def audit(root, source, index):
         raise ValueError("decompression limit")
     xml = ET.fromstring(data)
     refs = []
+    external_matches = []
     for image in xml.findall(".//{*}library_images/{*}image"):
         for node in image.findall("{*}init_from"):
             value = (node.text or "").strip()
@@ -23,11 +24,12 @@ def audit(root, source, index):
                 continue
             path = unquote(value).replace("\\", "/")
             url = urlsplit(path)
-            name = path.rsplit("/", 1)[-1].casefold()
+            name = url.path.rsplit("/", 1)[-1].casefold()
             candidates = index.get(name, [])
             direct = (source.parent / path).resolve()
             if url.scheme or path.startswith("/"):
                 status = "external"
+                external_matches.append("unique" if len(candidates) == 1 else "ambiguous" if candidates else "missing")
             elif direct.is_relative_to(root) and direct.is_file():
                 status = "relative"
             elif len(candidates) == 1:
@@ -38,7 +40,8 @@ def audit(root, source, index):
                 status = "missing"
             refs.append(status)
     return {"source": source.name, "references": len(refs),
-            "counts": {s: refs.count(s) for s in sorted(set(refs))}}
+            "counts": {s: refs.count(s) for s in sorted(set(refs))},
+            "external_local_candidates": {s: external_matches.count(s) for s in sorted(set(external_matches))}}
 
 def build_index(root):
     index = {}
@@ -55,12 +58,13 @@ def self_test():
         for name in ("a/local.png", "b/unique.png", "a/dup.png", "b/dup.png"):
             (root / name).touch()
         source = root / "a/model.dae.gz"
-        refs = ["local.png", "old/unique.png", "old/dup.png", "absent.png", "https://example.invalid/a.png"]
+        refs = ["local.png", "old/unique.png", "old/dup.png", "absent.png", "https://example.invalid/a.png", "file:///old/unique.png", "C:/old/dup.png"]
         xml = "<COLLADA><library_images>" + "".join("<image><init_from>"+x+"</init_from></image>" for x in refs) + "</library_images></COLLADA>"
         with gzip.open(source, "wb") as f:
             f.write(xml.encode())
         result = audit(root, source, build_index(root))
-        assert result["counts"] == dict.fromkeys(["relative", "unique_basename", "ambiguous", "missing", "external"], 1), result
+        assert result["counts"] == {"relative": 1, "unique_basename": 1, "ambiguous": 1, "missing": 1, "external": 3}, result
+        assert result["external_local_candidates"] == {"unique": 1, "ambiguous": 1, "missing": 1}, result
     print("TEXTURE_AUDIT_SELF_TEST_PASS")
 
 def main():
