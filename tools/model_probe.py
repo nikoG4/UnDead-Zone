@@ -38,7 +38,28 @@ def main():
                         "images": len(bpy.data.images),
                         "missing_images": [i.name for i in bpy.data.images if i.source == "FILE" and not i.packed_file and not Path(bpy.path.abspath(i.filepath)).is_file()]}
             metadata["material_graphs"] = [{"nodes": sorted(n.type for n in m.node_tree.nodes), "links": sorted([l.from_node.type, l.from_socket.name, l.to_node.type, l.to_socket.name] for l in m.node_tree.links)} for m in bpy.data.materials if m.use_nodes and m.node_tree]
-            metadata["decoded_images"] = sum(bool(i.has_data) for i in bpy.data.images if i.source == "FILE")
+            # COLLADA may create lazy image datablocks. Force decoding before export.
+            # Do not load anything outside the authorized model tree.
+            decode = []
+            for image in bpy.data.images:
+                if image.source != "FILE":
+                    continue
+                candidate = Path(bpy.path.abspath(image.filepath)).resolve()
+                entry = {"suffix": candidate.suffix.lower(), "status": "blocked"}
+                if candidate.is_relative_to(root) and candidate.is_file():
+                    try:
+                        image.reload()
+                        width, height = image.size
+                        if width and height and len(image.pixels):
+                            image.pack()
+                            entry.update(status="decoded", width=width, height=height)
+                        else:
+                            entry["status"] = "empty"
+                    except (RuntimeError, ValueError, OSError):
+                        entry["status"] = "decode_error"
+                decode.append(entry)
+            metadata["image_decode"] = decode
+            metadata["decoded_images"] = sum(e["status"] == "decoded" for e in decode)
             result = bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB")
             if "FINISHED" not in result or not output.is_file():
                 raise RuntimeError("GLB export failed")
@@ -46,11 +67,11 @@ def main():
             bpy.ops.wm.read_factory_settings(use_empty=True)
             bpy.ops.import_scene.gltf(filepath=str(output))
             metadata["roundtrip_vertices"] = sum(len(o.data.vertices) for o in bpy.context.scene.objects if o.type == "MESH")
-            metadata["roundtrip_loaded_images"] = sum(bool(i.has_data) for i in bpy.data.images if i.source != "GENERATED")
+            metadata["roundtrip_loaded_images"] = sum(bool(i.size[0] and i.size[1] and len(i.pixels)) for i in bpy.data.images if i.source != "GENERATED")
             metadata["roundtrip_textured_materials"] = sum(bool(m.use_nodes and any(n.type == "TEX_IMAGE" and n.image and n.image.has_data for n in m.node_tree.nodes)) for m in bpy.data.materials)
             if not metadata["roundtrip_vertices"]:
                 raise RuntimeError("GLB roundtrip contains no geometry")
-            metadata["texture_roundtrip_pass"] = (texture_counts["resolved"] == 0 or (metadata["roundtrip_loaded_images"] > 0 and metadata["roundtrip_textured_materials"] > 0))
+            metadata["texture_roundtrip_pass"] = (texture_counts["resolved"] == 0 or (metadata["roundtrip_loaded_images"] >= metadata["decoded_images"] > 0 and metadata["decoded_images"] == texture_counts["resolved"] and metadata["roundtrip_textured_materials"] > 0))
             if not metadata["texture_roundtrip_pass"]:
                 print("TEXTURE_ROUNDTRIP_FAIL: resolved references did not survive GLB export")
             report.write_text(json.dumps(metadata, indent=2) + "\n")
