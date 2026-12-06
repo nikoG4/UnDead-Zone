@@ -37,6 +37,8 @@ def main():
                         "materials": len(bpy.data.materials),
                         "images": len(bpy.data.images),
                         "missing_images": [i.name for i in bpy.data.images if i.source == "FILE" and not i.packed_file and not Path(bpy.path.abspath(i.filepath)).is_file()]}
+            metadata["material_graphs"] = [{"nodes": sorted(n.type for n in m.node_tree.nodes), "links": sorted([l.from_node.type, l.from_socket.name, l.to_node.type, l.to_socket.name] for l in m.node_tree.links)} for m in bpy.data.materials if m.use_nodes and m.node_tree]
+            metadata["decoded_images"] = sum(bool(i.has_data) for i in bpy.data.images if i.source == "FILE")
             result = bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB")
             if "FINISHED" not in result or not output.is_file():
                 raise RuntimeError("GLB export failed")
@@ -48,6 +50,9 @@ def main():
             metadata["roundtrip_textured_materials"] = sum(bool(m.use_nodes and any(n.type == "TEX_IMAGE" and n.image and n.image.has_data for n in m.node_tree.nodes)) for m in bpy.data.materials)
             if not metadata["roundtrip_vertices"]:
                 raise RuntimeError("GLB roundtrip contains no geometry")
+            metadata["texture_roundtrip_pass"] = (texture_counts["resolved"] == 0 or (metadata["roundtrip_loaded_images"] > 0 and metadata["roundtrip_textured_materials"] > 0))
+            if not metadata["texture_roundtrip_pass"]:
+                print("TEXTURE_ROUNDTRIP_FAIL: resolved references did not survive GLB export")
             report.write_text(json.dumps(metadata, indent=2) + "\n")
             print(json.dumps(metadata))
         finally:
