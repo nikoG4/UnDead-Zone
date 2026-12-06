@@ -50,6 +50,36 @@ def build_index(root):
             index.setdefault(p.name.casefold(), []).append(p)
     return index
 
+def relink(root, source, index):
+    """Return temporary COLLADA bytes and counts; never fetch network URLs."""
+    with gzip.open(source, "rb") as stream:
+        data = stream.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError("decompression limit")
+    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+        raise ValueError("DTD/entity declarations not supported")
+    xml = ET.fromstring(data)
+    counts = {"resolved": 0, "unresolved": 0}
+    for node in xml.findall(".//{*}library_images/{*}image/{*}init_from"):
+        path = unquote((node.text or "").strip()).replace(chr(92), "/")
+        url = urlsplit(path)
+        local = not url.scheme or url.scheme == "file" or (len(url.scheme) == 1 and path[1:2] == ":")
+        direct = (source.parent / path).resolve() if not url.scheme else None
+        candidates = index.get(url.path.rsplit("/", 1)[-1].casefold(), [])
+        chosen = None
+        if local and direct and direct.is_relative_to(root) and direct.is_file():
+            chosen = direct
+        elif local and len(candidates) == 1:
+            chosen = candidates[0].resolve()
+        if chosen and chosen.is_relative_to(root) and chosen.is_file():
+            node.text = chosen.as_uri()
+            counts["resolved"] += 1
+        else:
+            # Fail closed: do not leave remote or ambiguous references usable.
+            node.text = "urn:deadzone:unresolved-texture"
+            counts["unresolved"] += 1
+    return ET.tostring(xml, encoding="utf-8", xml_declaration=True), counts
+
 def self_test():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -65,6 +95,14 @@ def self_test():
         result = audit(root, source, build_index(root))
         assert result["counts"] == {"relative": 1, "unique_basename": 1, "ambiguous": 1, "missing": 1, "external": 3}, result
         assert result["external_local_candidates"] == {"unique": 1, "ambiguous": 1, "missing": 1}, result
+        original = source.read_bytes()
+        rewritten, counts = relink(root, source, build_index(root))
+        assert counts == {"resolved": 3, "unresolved": 4}, counts
+        nodes = ET.fromstring(rewritten).findall(".//{*}init_from")
+        assert nodes[0].text == (root / "a/local.png").as_uri()
+        assert nodes[4].text == "urn:deadzone:unresolved-texture"
+        assert source.read_bytes() == original
+    print("TEXTURE_RELINK_SELF_TEST_PASS")
     print("TEXTURE_AUDIT_SELF_TEST_PASS")
 
 def main():
