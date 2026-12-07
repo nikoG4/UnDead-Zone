@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/lab-model-probe.yml"
       - "tools/model_probe.py"
+      - "tools/glb_material_audit.py"
       - "tools/godot_model_probe.gd"
       - "tools/godot_scene_probe.gd"
   workflow_dispatch:
@@ -19,6 +20,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Test GLB material auditor
+        run: python3 tools/glb_material_audit.py --self-test
       - name: Install Blender 3.6 LTS
         run: |
           set -euo pipefail
@@ -39,6 +42,12 @@ jobs:
             blender -b --python-exit-code 1 --python tools/model_probe.py -- "static/game/data/models/$model" "$RUNNER_TEMP/model-probe/$name.glb" "$RUNNER_TEMP/model-probe/$name.json" || failed=1
           done
           exit "$failed"
+      - name: Audit temporary GLB materials
+        run: |
+          set -euo pipefail
+          for glb in "$RUNNER_TEMP/model-probe/"*.glb; do
+            python3 tools/glb_material_audit.py "$glb" | tee "${glb%.glb}.materials.json"
+          done
       - name: Install Godot 4.3 stable
         run: |
           set -euo pipefail
