@@ -1,0 +1,43 @@
+name: Lab texture audit
+
+on:
+  push:
+    branches: ["lab/phase-0-baseline"]
+    paths:
+      - "tools/texture_audit.py"
+      - ".github/workflows/lab-texture-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic reference resolution tests
+        run: python3 tools/texture_audit.py --self-test
+      - name: Audit original models without exporting assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=static/game/data/models
+          python3 tools/texture_audit.py --root "$root" \
+            "$root/props/box.dae.gz" \
+            "$root/compound/buildings/bench-engineering-L1.dae.gz" \
+            "$root/characters/body-upper-tshirtM.dae.gz" \
+            | tee "$RUNNER_TEMP/texture-audit.jsonl"
+          python3 - "$RUNNER_TEMP/texture-audit.jsonl" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+          assert len(rows) == 3, rows
+          for row in rows:
+              assert row["references"] == sum(row["counts"].values()), row
+          print("TEXTURE_AUDIT_REPORT_PASS (reference counts only; no visual validation)")
+          PY
