@@ -37,6 +37,21 @@ def main():
                         "materials": len(bpy.data.materials),
                         "images": len(bpy.data.images),
                         "missing_images": [i.name for i in bpy.data.images if i.source == "FILE" and not i.packed_file and not Path(bpy.path.abspath(i.filepath)).is_file()]}
+            # Count actual polygon assignments, including empty material slots.
+            usage = {m.name: 0 for m in bpy.data.materials}
+            unassigned = 0
+            for obj in meshes:
+                slots = obj.material_slots
+                for polygon in obj.data.polygons:
+                    index = polygon.material_index
+                    material = slots[index].material if index < len(slots) else None
+                    if material is None:
+                        unassigned += 1
+                    else:
+                        usage[material.name] += 1
+            metadata["material_polygon_counts"] = sorted(usage.values())
+            metadata["unused_materials"] = sum(count == 0 for count in usage.values())
+            metadata["unassigned_polygons"] = unassigned
             metadata["material_graphs"] = [{"nodes": sorted(n.type for n in m.node_tree.nodes), "links": sorted([l.from_node.type, l.from_socket.name, l.to_node.type, l.to_socket.name] for l in m.node_tree.links)} for m in bpy.data.materials if m.use_nodes and m.node_tree]
             # COLLADA may create lazy image datablocks. Force decoding before export.
             # Do not load anything outside the authorized model tree.
